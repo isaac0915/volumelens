@@ -119,7 +119,10 @@ function Hero({ status, market, spikes }) {
 function IndexCard({ index, marketOpen }) {
   const tone = toneOf(index.change)
   return (
-    <div className="min-w-0 rounded-xl border border-gray-200 bg-white px-5 py-4">
+    <Link
+      href={`/market/${index.key.toLowerCase()}`}
+      className="block min-w-0 rounded-xl border border-gray-200 bg-white px-5 py-4 transition-shadow hover:shadow-md"
+    >
       <div className="flex items-baseline justify-between">
         <p className="text-sm font-medium text-gray-500">{INDEX_NAMES[index.key] ?? index.key}</p>
         <p className="text-xs text-gray-400">
@@ -132,7 +135,7 @@ function IndexCard({ index, marketOpen }) {
       <p className={`mt-1 text-sm font-medium tabular-nums ${tone.text}`}>
         {tone.arrow} {Math.abs(index.change).toFixed(2)} ({formatPct(index.change_pct)})
       </p>
-    </div>
+    </Link>
   )
 }
 

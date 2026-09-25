@@ -15,6 +15,7 @@ I invest in Taiwan stocks and wanted a faster way to see where unusual interest 
 - **Stock pages for every listing.** Daily candlesticks with a volume pane, unusual-volume markers, 1M/3M/6M ranges, and a history of unusual-volume days.
 - **Watchlist.** Star any stock to follow it; the list is saved in your browser (no account needed) and shows live quotes during market hours.
 - **Market overview.** TAIEX and TPEx index, your watchlist, and the day's top unusual-volume names.
+- **Index pages.** Daily chart, market breadth (advancing vs declining stocks), and how many stocks traded at unusual volume each day, a gauge of how active the whole market is.
 - **Search** by symbol or name, and a **US/Taiwan color toggle**: US convention (green = up) by default, or Taiwan's (red = up).
 
 | Unusual Volume | Stock page |
@@ -28,7 +29,7 @@ flowchart LR
     subgraph Sources
         TWSE["TWSE / TPEx<br/>daily closing quotes"]
         MIS["TWSE MIS<br/>intraday quotes"]
-        FUGLE["Fugle API<br/>intraday history"]
+        FUGLE["Fugle API<br/>index history,<br/>intraday history"]
     end
 
     subgraph API["FastAPI (asyncio background tasks)"]
@@ -45,6 +46,7 @@ flowchart LR
     MIS --> RADAR --> DB
     MIS -- "watchlist quotes" --> ROUTES
     FUGLE --> POLLER --> DB
+    FUGLE -- "index candles" --> SYNC
     DB --> ROUTES --> WEB
     DB -- "20-day averages" --> RADAR
 ```
@@ -152,6 +154,7 @@ Open http://localhost:3000. After the backfill, the API's daily sync keeps the d
 | `GET /api/daily-spikes?limit=` | Unusual volume on the latest trading day, ranked by RVOL |
 | `GET /api/alerts?days=` | Intraday scanner alerts, one per stock per day at peak RVOL |
 | `GET /api/stocks/{symbol}/detail` | Daily candles, latest intraday session and alerts for one stock |
+| `GET /api/indices/{TAIEX\|TPEX}` | Index daily candles, market breadth, and unusual-volume count per day |
 | `GET /api/search?q=` | Symbol prefix or name search |
 
 ## Project structure

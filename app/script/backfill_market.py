@@ -20,7 +20,10 @@ import asyncio
 import logging
 from datetime import timedelta
 
-from app.services.daily_sync import sync_range, today_taipei
+from fugle_marketdata import RestClient
+
+from app.core.config import settings
+from app.services.daily_sync import sync_indices, sync_range, today_taipei
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 logging.getLogger("urllib3").setLevel(logging.WARNING)
@@ -30,6 +33,9 @@ logger = logging.getLogger(__name__)
 async def main(days: int) -> None:
     end = today_taipei()
     statuses = await sync_range(end - timedelta(days=days), end, verbose=True)
+    # TAIEX / TPEx index candles come from Fugle: one call per index for the whole range
+    index_rows = await sync_indices(RestClient(api_key=settings.fugle_api_key), end - timedelta(days=days), end, force=True)
+    logger.info(f"Indices: +{index_rows} rows")
 
     counts = {s: sum(1 for v in statuses.values() if v == s) for s in ("complete", "holiday", "incomplete")}
     logger.info(f"Done — {counts['complete']} complete, {counts['holiday']} holidays, {counts['incomplete']} incomplete")

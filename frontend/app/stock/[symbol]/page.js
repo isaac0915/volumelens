@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useParams } from 'next/navigation'
 import { formatDate, formatDateTime, formatLots, formatPct, formatTime, rvolStyle, toneOf } from '@/lib/format'
-import { ChartTheme, PriceLineChart, VolumeBarChart, CandlestickChart } from './Charts'
+import { ChartTheme, PriceLineChart, VolumeBarChart, CandlestickChart } from '@/components/Charts'
 import WatchButton from '@/components/WatchButton'
 
 const RANGES = [

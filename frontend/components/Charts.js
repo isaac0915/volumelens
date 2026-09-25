@@ -357,3 +357,55 @@ export function CandlestickChart({ candles, spikeRatios, rangeDays }) {
 
   return <div ref={containerRef} />
 }
+
+// Daily bars for a single series, e.g. the number of unusual-volume stocks per day.
+// data: [{ time: 'YYYY-MM-DD', value }] ascending; rangeDays as in CandlestickChart.
+export function DailyHistogram({ data, rangeDays, color = '#f97316', height = 220 }) {
+  const containerRef = useRef()
+  const chartRef = useRef(null)
+  const seriesRef = useRef(null)
+  const appliedRangeRef = useRef(null)
+
+  useEffect(() => {
+    const chart = createChart(containerRef.current, {
+      layout: { background: { type: ColorType.Solid, color: 'white' }, textColor: '#6b7280' },
+      grid: { vertLines: { visible: false }, horzLines: { color: '#f3f4f6' } },
+      rightPriceScale: { borderVisible: false },
+      timeScale: { borderVisible: false },
+      localization: { locale: 'en-US' },
+      width: containerRef.current.clientWidth,
+      height,
+    })
+    seriesRef.current = chart.addSeries(HistogramSeries, {
+      color,
+      priceLineVisible: false,
+      priceFormat: { type: 'price', precision: 0, minMove: 1 },
+    })
+    chartRef.current = chart
+
+    const handleResize = () => chart.applyOptions({ width: containerRef.current.clientWidth })
+    window.addEventListener('resize', handleResize)
+    return () => {
+      window.removeEventListener('resize', handleResize)
+      chart.remove()
+      chartRef.current = null
+      seriesRef.current = null
+      appliedRangeRef.current = null
+    }
+  }, [color, height])
+
+  useEffect(() => {
+    seriesRef.current?.setData(data)
+  }, [data])
+
+  useEffect(() => {
+    if (!chartRef.current || data.length === 0 || appliedRangeRef.current === rangeDays) return
+    const last = data[data.length - 1].time
+    const from = new Date(last)
+    from.setDate(from.getDate() - rangeDays)
+    chartRef.current.timeScale().setVisibleRange({ from: from.toISOString().slice(0, 10), to: last })
+    appliedRangeRef.current = rangeDays
+  }, [data, rangeDays])
+
+  return <div ref={containerRef} />
+}

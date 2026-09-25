@@ -21,7 +21,7 @@ from app.services.stock_poller import (
     poll_stocks,
     stock_cache,
 )
-from app.services.daily_sync import run_daily_sync
+from app.services.daily_sync import COMPLETE_DAY_ROWS, INDEX_SYMBOLS, run_daily_sync
 from app.services.radar import run_radar
 
 fugle_client = RestClient(api_key=settings.fugle_api_key)
@@ -32,7 +32,7 @@ async def lifespan(app: FastAPI):
     tasks = [
         asyncio.create_task(poll_stocks(fugle_client)),
         asyncio.create_task(run_radar()),
-        asyncio.create_task(run_daily_sync()),
+        asyncio.create_task(run_daily_sync(fugle_client)),
     ]
     yield
     for t in tasks:
@@ -70,6 +70,16 @@ async def _refresh_indices() -> None:
         _index_cache["refreshing"] = None
 
 
+async def _current_indices() -> list[dict]:
+    """Stale-while-revalidate read of the index cache (see get_market)."""
+    stale = time.monotonic() - _index_cache["at"] > INDEX_CACHE_SECONDS
+    if stale and _index_cache["refreshing"] is None:
+        _index_cache["refreshing"] = asyncio.create_task(_refresh_indices())
+    if not _index_cache["data"] and _index_cache["refreshing"] is not None:
+        await _index_cache["refreshing"]
+    return _index_cache["data"]
+
+
 @app.get("/api/market")
 async def get_market():
     """Market indices plus coverage stats.
@@ -78,11 +88,7 @@ async def get_market():
     immediately while one background task refreshes it, so a slow MIS
     response never blocks the dashboard. Only the very first request waits.
     """
-    stale = time.monotonic() - _index_cache["at"] > INDEX_CACHE_SECONDS
-    if stale and _index_cache["refreshing"] is None:
-        _index_cache["refreshing"] = asyncio.create_task(_refresh_indices())
-    if not _index_cache["data"] and _index_cache["refreshing"] is not None:
-        await _index_cache["refreshing"]
+    indices = await _current_indices()
     async with AsyncSessionLocal() as session:
         tracked = (await session.execute(select(func.count()).select_from(Stock))).scalar_one()
         latest_session = (await session.execute(select(func.max(StockCandle.date)))).scalar_one()
@@ -90,7 +96,7 @@ async def get_market():
         "status": "success",
         "market_open": is_market_open(),
         "data": {
-            "indices": _index_cache["data"],
+            "indices": indices,
             "tracked_symbols": tracked,
             "latest_session": latest_session.isoformat() if latest_session else None,
         },
@@ -216,6 +222,124 @@ async def get_quotes(symbols: str = Query(max_length=600, description="Comma-sep
                 }
 
     return {"status": "success", "market_open": market_open, "data": [data[s] for s in known if s in data]}
+
+
+INDEX_EXCHANGES = {"TAIEX": "TWSE", "TPEX": "TPEx"}  # whose stocks make up each index's breadth
+# (exchange, latest session) -> ({date: count}, first scorable date). The window
+# query scans every candle (~1s), and its result only changes when a new session syncs.
+_unusual_counts_cache: dict[tuple, tuple] = {}
+
+
+async def _unusual_counts(session, exchange: str, latest_day):
+    """Stocks on an exchange with unusual volume each day (same rule as /api/daily-spikes)."""
+    cache_key = (exchange, latest_day)
+    if cache_key in _unusual_counts_cache:
+        return _unusual_counts_cache[cache_key]
+
+    window = {"partition_by": StockCandle.symbol, "order_by": StockCandle.date, "rows": (-20, -1)}
+    per_stock = (
+        select(
+            StockCandle.symbol,
+            StockCandle.date,
+            StockCandle.volume,
+            func.avg(StockCandle.volume).over(**window).label("avg_volume"),
+            func.count().over(**window).label("history_days"),
+        )
+        .where(StockCandle.symbol.notin_(INDEX_SYMBOLS.values()))
+        .subquery()
+    )
+    rows = (await session.execute(
+        select(per_stock.c.date, func.count())
+        .join(Stock, Stock.symbol == per_stock.c.symbol)
+        .where(
+            Stock.exchange == exchange,
+            per_stock.c.history_days >= 10,
+            per_stock.c.volume >= DAILY_SPIKE_MULTIPLIER * per_stock.c.avg_volume,
+            per_stock.c.volume >= DAILY_SPIKE_MIN_SHARES,
+        )
+        .group_by(per_stock.c.date)
+    )).all()
+
+    # A day can only be scored once most stocks have 10 prior sessions: take the
+    # 11th full-market day, not the first day any single stock qualifies
+    full_days = (await session.execute(
+        select(StockCandle.date)
+        .group_by(StockCandle.date)
+        .having(func.count() >= COMPLETE_DAY_ROWS)
+        .order_by(StockCandle.date)
+        .limit(11)
+    )).scalars().all()
+    first_scored = full_days[10] if len(full_days) > 10 else None
+
+    result = ({d: n for d, n in rows}, first_scored)
+    # Drop results from older sessions; keep the other exchange's entry
+    for old in [k for k in _unusual_counts_cache if k[1] != latest_day]:
+        del _unusual_counts_cache[old]
+    _unusual_counts_cache[cache_key] = result
+    return result
+
+
+@app.get("/api/indices/{key}")
+async def get_index(key: str):
+    """One market index: daily candles, the latest live value, market breadth
+    for the latest session, and how many of its stocks had unusual volume each day."""
+    key = key.upper()
+    if key not in INDEX_SYMBOLS:
+        raise HTTPException(status_code=404, detail=f"Unknown index {key}")
+    symbol, exchange = INDEX_SYMBOLS[key], INDEX_EXCHANGES[key]
+
+    async with AsyncSessionLocal() as session:
+        candles = (await session.execute(
+            select(StockCandle).where(StockCandle.symbol == symbol).order_by(StockCandle.date.asc())
+        )).scalars().all()
+
+        # Breadth: advancers / decliners / unchanged on the latest stock trading day
+        latest_day = (await session.execute(
+            select(func.max(StockCandle.date)).where(StockCandle.symbol.notin_(INDEX_SYMBOLS.values()))
+        )).scalar_one()
+        breadth = {"date": None, "advancers": 0, "decliners": 0, "unchanged": 0}
+        if latest_day:
+            direction = case((StockCandle.change > 0, "advancers"), (StockCandle.change < 0, "decliners"), else_="unchanged")
+            rows = (await session.execute(
+                select(direction.label("d"), func.count())
+                .join(Stock, Stock.symbol == StockCandle.symbol)
+                .where(StockCandle.date == latest_day, Stock.exchange == exchange)
+                .group_by("d")
+            )).all()
+            breadth = {"date": latest_day.isoformat(), "advancers": 0, "decliners": 0, "unchanged": 0, **dict(rows)}
+
+        counts = await _unusual_counts(session, exchange, latest_day)
+
+    count_by_day, first_scored = counts
+    live = next((i for i in await _current_indices() if i["key"] == key), None)
+    return {
+        "status": "success",
+        "market_open": is_market_open(),
+        "data": {
+            "key": key,
+            "exchange": exchange,
+            "live": live,
+            "breadth": breadth,
+            "candles": [
+                {
+                    "date": c.date.isoformat(),
+                    "open": float(c.open),
+                    "high": float(c.high),
+                    "low": float(c.low),
+                    "close": float(c.close),
+                    "change": float(c.change),
+                    "volume": c.volume,  # shares
+                    "turnover": float(c.turnover),  # NTD
+                }
+                for c in candles
+            ],
+            "unusual_counts": [
+                {"date": c.date.isoformat(), "count": count_by_day.get(c.date, 0)}
+                for c in candles
+                if first_scored and c.date >= first_scored
+            ],
+        },
+    }
 
 
 @app.get("/api/search")

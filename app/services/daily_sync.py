@@ -74,6 +74,51 @@ async def _insert_candles(session, candles: list[dict]) -> int:
     return inserted
 
 
+# Market indices are stored in stock_candles too. They have no stocks row, so
+# rankings, the scanner and search (which all join stocks) never include them.
+INDEX_SYMBOLS = {"TAIEX": "IX0001", "TPEX": "IX0043"}
+
+
+async def sync_indices(client, start: date, end: date, force: bool = False) -> int:
+    """Fetch TAIEX / TPEx index daily candles from Fugle (one call per index).
+
+    Unless forced, it only calls Fugle when the indices lag the latest stored
+    stock trading day, so the 30-minute loop fetches once per new session.
+    """
+    async with AsyncSessionLocal() as session:
+        if not force:
+            latest_stock_day = (await session.execute(
+                select(func.max(StockCandle.date)).where(StockCandle.symbol.notin_(INDEX_SYMBOLS.values()))
+            )).scalar_one()
+            latest_index_days = [
+                (await session.execute(select(func.max(StockCandle.date)).where(StockCandle.symbol == sym))).scalar_one()
+                for sym in INDEX_SYMBOLS.values()
+            ]
+            if latest_stock_day is None or all(d is not None and d >= latest_stock_day for d in latest_index_days):
+                return 0
+
+        inserted = 0
+        for sym in INDEX_SYMBOLS.values():
+            result = await asyncio.to_thread(lambda s=sym: client.stock.historical.candles(**{
+                "symbol": s,
+                "from": start.isoformat(),
+                "to": end.isoformat(),
+                "fields": "open,high,low,close,volume,turnover,change",
+            }))
+            rows = [
+                {"symbol": sym, "date": date.fromisoformat(d["date"]), **{k: d[k] for k in CANDLE_COLUMNS[2:]}}
+                for d in result.get("data", [])
+            ]
+            if rows:
+                stmt = insert(StockCandle).values(rows).on_conflict_do_nothing(index_elements=["symbol", "date"])
+                inserted += (await session.execute(stmt)).rowcount
+        await session.commit()
+
+    if inserted:
+        logger.info(f"[sync] indices +{inserted} rows")
+    return inserted
+
+
 async def sync_day(session, day: date) -> str:
     """Fetch one day if it isn't stored yet. Returns 'complete', 'holiday' or 'incomplete'."""
     if day in _known_holidays:
@@ -140,7 +185,7 @@ async def sync_range(start: date, end: date, verbose: bool = False) -> dict[date
     return statuses
 
 
-async def run_daily_sync() -> None:
+async def run_daily_sync(client) -> None:
     while True:
         now = datetime.now(_TZ_TAIPEI)
         # Today's quotes only exist after the close is published
@@ -151,6 +196,7 @@ async def run_daily_sync() -> None:
             pending = [str(d) for d, s in statuses.items() if s == "incomplete"]
             if pending:
                 logger.info(f"[sync] still incomplete, will retry: {', '.join(pending)}")
+            await sync_indices(client, end - timedelta(days=CATCH_UP_DAYS), end)
         except Exception:
             logger.exception("[sync] pass failed")
         await asyncio.sleep(CHECK_INTERVAL)

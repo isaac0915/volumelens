@@ -58,3 +58,9 @@ export function marketHoursLocal() {
   const tz = close.toLocaleTimeString('en-US', { timeZoneName: 'short' }).split(' ').pop()
   return `${fmt(open)}–${fmt(close)} ${tz}`
 }
+
+// New Taiwan dollars, compact: 775591428171 -> "NT$775.59B"
+export function formatNTD(value) {
+  if (value == null) return '–'
+  return `NT$${compact.format(value)}`
+}
