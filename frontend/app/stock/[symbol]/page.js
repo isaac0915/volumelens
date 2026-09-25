@@ -58,7 +58,7 @@ export default function StockDetailPage() {
     const fetchDetail = () => {
       fetch(`/api/stocks/${symbol}/detail`)
         .then(res => {
-          if (!res.ok) throw new Error(res.status === 404 ? 'stock not found' : `Request failed: ${res.status}`)
+          if (!res.ok) throw new Error(res.status === 404 ? 'not found' : `Request failed: ${res.status}`)
           return res.json()
         })
         .then(data => {
@@ -154,7 +154,14 @@ export default function StockDetailPage() {
 
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          Couldn&apos;t load this stock ({error}).
+          {error === 'not found' ? (
+            <>
+              VolumeLens doesn&apos;t cover {symbol}. It tracks TWSE-listed and TPEx OTC stocks and ETFs;
+              emerging-board (興櫃) stocks, warrants and bonds aren&apos;t included.
+            </>
+          ) : (
+            <>Couldn&apos;t load this stock ({error}).</>
+          )}
         </div>
       )}
 

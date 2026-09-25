@@ -228,7 +228,7 @@ export default function UnusualVolumePage() {
         <h1 className="text-2xl font-bold text-gray-900">Unusual Volume</h1>
         <p className="mt-2 max-w-3xl text-sm text-gray-500">
           Stocks trading at 2× or more of their 20-day average daily volume (relative volume, RVOL), with at least
-          500K shares traded, across ~2,300 TWSE and TPEx listings. End of Day ranks the latest session&apos;s close;
+          500K shares traded, across ~2,300 TWSE-listed and TPEx OTC stocks and ETFs (emerging-board stocks aren&apos;t covered). End of Day ranks the latest session&apos;s close;
           Intraday lists what the scanner flagged during market hours, once per stock per day at its peak RVOL.
         </p>
       </div>

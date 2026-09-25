@@ -88,7 +88,11 @@ export default function StockSearch() {
       />
       {visible && (
         <ul className="absolute z-20 mt-1 w-full overflow-hidden rounded-lg border border-gray-200 bg-white shadow-lg">
-          {results.length === 0 && <li className="px-3 py-2 text-sm text-gray-400">No matching stocks</li>}
+          {results.length === 0 && (
+            <li className="px-3 py-2 text-sm text-gray-400">
+              No matching stocks. TWSE-listed and TPEx OTC stocks and ETFs are covered.
+            </li>
+          )}
           {results.map((stock, i) => (
             <li key={stock.symbol}>
               <button

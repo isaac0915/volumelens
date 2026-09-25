@@ -2,7 +2,7 @@
 
 **Spot unusual trading volume across Taiwan's stock market.**
 
-VolumeLens scans ~2,300 stocks and ETFs listed on the Taiwan Stock Exchange (TWSE) and the Taipei Exchange (TPEx), compares each one's volume with its 20-day average (relative volume, or RVOL), and surfaces the ones trading far outside their normal range, both at the close and live during market hours.
+VolumeLens scans ~2,300 stocks and ETFs listed on the Taiwan Stock Exchange (TWSE) and traded over the counter on the Taipei Exchange (TPEx), compares each one's volume with its 20-day average (relative volume, or RVOL), and surfaces the ones trading far outside their normal range, both at the close and live during market hours.
 
 I invest in Taiwan stocks and wanted a faster way to see where unusual interest is building. Volume often moves before price, but the tools I used only showed it one ticker at a time.
 
@@ -181,6 +181,7 @@ frontend/
 - **Time-of-day normalization.** The intraday scanner compares cumulative volume so far with a full-day average, so early in the session only extreme spikes qualify. Comparing against the average volume *by this time of day* would catch them sooner.
 - **Holiday calendar.** Market-hours checks don't know about Taiwan holidays, so the poller and scanner run (and find nothing) on those days. The daily sync already detects holidays from empty exchange data.
 - **Undocumented endpoints.** The TWSE, TPEx and MIS JSON endpoints could change without notice. Failures are logged per batch or exchange-day and retried on the next pass, but a format change would need a parser update.
+- **Emerging stocks.** TPEx's emerging stock board (興櫃, ~300 names) isn't covered. Those stocks trade through negotiated quotes with sponsoring brokers rather than the continuous auction, aren't in the OTC daily quotes the sync uses, and aren't served by the MIS endpoint. Their volume is also erratic enough that a 2× rule would mostly flag noise.
 - **Tests and CI.** The parsers and window-function queries are good candidates for unit tests against recorded exchange responses.
 - **Accounts.** Watchlists live in the browser, so they don't sync across devices.
 
