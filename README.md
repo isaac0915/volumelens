@@ -144,6 +144,15 @@ cd frontend && npm install && npm run dev
 
 Open http://localhost:3000. After the backfill, the API's daily sync keeps the data current on its own. The poller and scanner only run during Taiwan market hours; set `FORCE_POLL=true` in `.env` to run them at other times while developing (the scanner then makes ~24 requests a minute).
 
+## Tests
+
+Unit tests cover the exchange data parsers and the market-hours logic. They run offline: the parser tests use trimmed copies of real TWSE and TPEx responses (`tests/fixtures/`) that keep one row per edge case, such as untraded stocks, the HTML-embedded sign column, trailing spaces, and warrants or ETNs that must be filtered out.
+
+```bash
+docker compose exec api pip install -r requirements-dev.txt   # once per container
+docker compose exec api pytest
+```
+
 ## API
 
 | Endpoint | Description |
@@ -185,7 +194,7 @@ frontend/
 - **Holiday calendar.** Market-hours checks don't know about Taiwan holidays, so the poller and scanner run (and find nothing) on those days. The daily sync already detects holidays from empty exchange data.
 - **Undocumented endpoints.** The TWSE, TPEx and MIS JSON endpoints could change without notice. Failures are logged per batch or exchange-day and retried on the next pass, but a format change would need a parser update.
 - **Emerging stocks.** TPEx's emerging stock board (興櫃, ~300 names) isn't covered. Those stocks trade through negotiated quotes with sponsoring brokers rather than the continuous auction, aren't in the OTC daily quotes the sync uses, and aren't served by the MIS endpoint. Their volume is also erratic enough that a 2× rule would mostly flag noise.
-- **Tests and CI.** The parsers and window-function queries are good candidates for unit tests against recorded exchange responses.
+- **More tests and CI.** The parsers and market-hours logic have unit tests; the window-function queries and sync idempotency need database-backed tests, and nothing runs in CI yet.
 - **Accounts.** Watchlists live in the browser, so they don't sync across devices.
 
 ## Data and disclaimer
