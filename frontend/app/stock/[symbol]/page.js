@@ -49,13 +49,25 @@ function Card({ title, action, children }) {
 export default function StockDetailPage() {
   const { symbol } = useParams()
   const [detail, setDetail] = useState(null)
+  const [quote, setQuote] = useState(null)
   const [error, setError] = useState(null)
   const [rangeDays, setRangeDays] = useState(90)
 
   useEffect(() => {
     let cancelled = false
 
+    // Live price from the same source as the watchlist, so both always agree
+    const fetchQuote = () => {
+      fetch(`/api/quotes?symbols=${encodeURIComponent(symbol)}`)
+        .then(res => (res.ok ? res.json() : null))
+        .then(data => {
+          if (!cancelled && data) setQuote(data.data[0] ?? null)
+        })
+        .catch(() => {})
+    }
+
     const fetchDetail = () => {
+      fetchQuote()
       fetch(`/api/stocks/${symbol}/detail`)
         .then(res => {
           if (!res.ok) throw new Error(res.status === 404 ? 'not found' : `Request failed: ${res.status}`)
@@ -97,7 +109,9 @@ export default function StockDetailPage() {
   const spikeRatios = useMemo(() => new Map(spikes.map(c => [c.time, c.ratio])), [spikes])
 
   const latest = candles[candles.length - 1]
-  const live = detail?.current
+  // Only a live quote overrides the daily close; outside market hours /api/quotes
+  // returns the same latest close the candles already show
+  const live = quote?.source === 'live' ? quote : null
   // Intraday quotes (one per minute) from the latest session the poller recorded
   const points = detail
     ? detail.history.map(q => ({ time: q.recorded_at, price: q.price, volume: q.volume }))
@@ -122,7 +136,7 @@ export default function StockDetailPage() {
   const rangeLow = inRange.length ? Math.min(...inRange.map(c => c.low)) : null
   const recentSpikes = spikes.filter(c => cutoff && new Date(c.time) >= cutoff).reverse()
 
-  const name = live?.name ?? detail?.name ?? symbol
+  const name = detail?.name ?? quote?.name ?? symbol
 
   return (
     <div className="space-y-6">

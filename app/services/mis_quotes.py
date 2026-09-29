@@ -75,11 +75,39 @@ async def fetch_indices() -> list[dict]:
     return indices
 
 
+# symbol -> (trading day, last trade price). MIS reports the last price ("z") as
+# "-" whenever its latest snapshot had quote changes but no new trade, which is
+# most snapshots intraday, so the last seen trade price is carried forward.
+_last_trade: dict[str, tuple[str, float]] = {}
+
+
+def _best_bid(m: dict) -> float | None:
+    """First price in MIS's "b" field, e.g. "2485.0000_2480.0000_..."."""
+    return _float((m.get("b") or "").split("_")[0])
+
+
+def _last_price(m: dict, day: str) -> float | None:
+    """The latest trade price, carrying the previous one forward when MIS sends "-".
+
+    Before any trade price has been seen today (e.g. right after a restart),
+    the best bid stands in as an approximation.
+    """
+    symbol = m.get("c")
+    price = _float(m.get("z"))
+    if price is not None:
+        _last_trade[symbol] = (day, price)
+        return price
+    seen = _last_trade.get(symbol)
+    if seen and seen[0] == day:
+        return seen[1]
+    return _best_bid(m)
+
+
 async def fetch_quotes(exchanges: dict[str, str], trading_day: date) -> dict[str, dict]:
     """Last price, change vs previous close and cumulative volume (lots) per symbol.
 
-    Symbols without a trade today, or whose last price isn't available ("-"),
-    are omitted so callers can fall back to the latest daily close.
+    Symbols without a trade today are omitted so callers can fall back to the
+    latest daily close.
     """
     channels = [_channel(s, ex) for s, ex in exchanges.items()]
     day = trading_day.strftime("%Y%m%d")
@@ -89,12 +117,14 @@ async def fetch_quotes(exchanges: dict[str, str], trading_day: date) -> dict[str
             await asyncio.sleep(REQUEST_SPACING)
         rows = await asyncio.to_thread(_fetch_batch, channels[i:i + BATCH_SIZE])
         for m in rows:
-            price, prev = _float(m.get("z")), _float(m.get("y"))
-            if m.get("d") != day or price is None or prev is None:
+            if m.get("d") != day:
                 continue
             try:
                 volume = int(m["v"])
             except (KeyError, ValueError):
+                continue  # "-": no trades yet today
+            price, prev = _last_price(m, day), _float(m.get("y"))
+            if price is None or prev is None:
                 continue
             quotes[m["c"]] = {
                 "name": m.get("n", ""),
