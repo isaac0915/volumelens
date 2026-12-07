@@ -1,6 +1,7 @@
 # VolumeLens
 
 **Spot unusual trading volume across Taiwan's stock market.**
+[![tests](https://github.com/isaac0915/volumelens/actions/workflows/test.yml/badge.svg)](https://github.com/isaac0915/volumelens/actions/workflows/test.yml)
 
 VolumeLens scans ~2,300 stocks and ETFs listed on the Taiwan Stock Exchange (TWSE) and traded over the counter on the Taipei Exchange (TPEx), compares each one's volume with its 20-day average (relative volume, or RVOL), and surfaces the ones trading far outside their normal range, both at the close and live during market hours.
 
