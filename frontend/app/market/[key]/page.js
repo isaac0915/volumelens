@@ -17,6 +17,7 @@ const RANGES = [
   { value: 180, label: '6M' },
 ]
 const NO_MARKERS = new Map()
+const fmtIndex = v => (v == null ? '–' : v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
 
 function Stat({ label, value }) {
   return (
@@ -124,6 +125,8 @@ export default function IndexPage() {
     ? `Live · ${live.time?.slice(0, 5)} Taipei`
     : latest ? `Close · ${formatDate(latest.date, { weekday: 'short', month: 'short', day: 'numeric' })}` : null
   const unusualLatest = unusual[unusual.length - 1]
+  // A live quote from a session newer than the latest daily candle, with its range
+  const liveSession = data?.market_open && live && live.date > latest?.date && live.open != null
 
   return (
     <div className="space-y-6">
@@ -152,12 +155,30 @@ export default function IndexPage() {
 
       {latest && (
         <>
-          <div className="grid grid-cols-2 divide-x divide-gray-200 border-y border-gray-200 sm:grid-cols-5">
-            <Stat label="Open" value={latest.open.toLocaleString('en-US', { minimumFractionDigits: 2 })} />
-            <Stat label="High" value={latest.high.toLocaleString('en-US', { minimumFractionDigits: 2 })} />
-            <Stat label="Low" value={latest.low.toLocaleString('en-US', { minimumFractionDigits: 2 })} />
-            <Stat label="Volume" value={formatLots(latest.volume / 1000)} />
-            <Stat label="Turnover" value={formatNTD(latest.turnover)} />
+          {/* One session per row: today's live range during market hours (MIS has no live
+              index volume, so the previous close stands in), else the latest close */}
+          <div>
+            <p className="mb-1 text-xs font-medium text-gray-500">
+              {liveSession
+                ? `Today · ${formatDate(live.date, { weekday: 'short', month: 'short', day: 'numeric' })} · live`
+                : `${formatDate(latest.date, { weekday: 'short', month: 'short', day: 'numeric' })} · close`}
+            </p>
+            {liveSession ? (
+              <div className="grid grid-cols-2 divide-x divide-gray-200 border-y border-gray-200 sm:grid-cols-4">
+                <Stat label="Open" value={fmtIndex(live.open)} />
+                <Stat label="High" value={fmtIndex(live.high)} />
+                <Stat label="Low" value={fmtIndex(live.low)} />
+                <Stat label="Prev Close" value={fmtIndex(live.prev_close)} />
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 divide-x divide-gray-200 border-y border-gray-200 sm:grid-cols-5">
+                <Stat label="Open" value={fmtIndex(latest.open)} />
+                <Stat label="High" value={fmtIndex(latest.high)} />
+                <Stat label="Low" value={fmtIndex(latest.low)} />
+                <Stat label="Volume" value={formatLots(latest.volume / 1000)} />
+                <Stat label="Turnover" value={formatNTD(latest.turnover)} />
+              </div>
+            )}
           </div>
 
           <Section title="Daily price & volume" action={<Segmented options={RANGES} value={rangeDays} onChange={setRangeDays} />}>

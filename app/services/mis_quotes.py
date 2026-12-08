@@ -69,6 +69,10 @@ async def fetch_indices() -> list[dict]:
             "value": value,
             "change": round(value - prev, 2),
             "change_pct": round((value - prev) / prev * 100, 2),
+            "open": _float(m.get("o")),
+            "high": _float(m.get("h")),
+            "low": _float(m.get("l")),
+            "prev_close": prev,
             "date": f"{m['d'][:4]}-{m['d'][4:6]}-{m['d'][6:]}",
             "time": m.get("t"),
         })
@@ -104,7 +108,8 @@ def _last_price(m: dict, day: str) -> float | None:
 
 
 async def fetch_quotes(exchanges: dict[str, str], trading_day: date) -> dict[str, dict]:
-    """Last price, change vs previous close and cumulative volume (lots) per symbol.
+    """Today's session per symbol: last price, change vs previous close, open/high/low
+    and cumulative volume (lots).
 
     Symbols without a trade today are omitted so callers can fall back to the
     latest daily close.
@@ -130,7 +135,13 @@ async def fetch_quotes(exchanges: dict[str, str], trading_day: date) -> dict[str
                 "name": m.get("n", ""),
                 "price": price,
                 "change": round(price - prev, 2),
+                "prev_close": prev,
+                # Today's range so far; "-" until the first trade, so fall back to the price
+                "open": _float(m.get("o")) or price,
+                "high": _float(m.get("h")) or price,
+                "low": _float(m.get("l")) or price,
                 "volume": volume,
+                "date": trading_day.isoformat(),
                 "time": m.get("t"),
             }
     return quotes

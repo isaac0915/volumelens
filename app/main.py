@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -23,6 +24,8 @@ from app.services.stock_poller import (
 )
 from app.services.daily_sync import COMPLETE_DAY_ROWS, INDEX_SYMBOLS, run_daily_sync
 from app.services.radar import run_radar
+
+logger = logging.getLogger(__name__)
 
 fugle_client = RestClient(api_key=settings.fugle_api_key)
 
@@ -203,11 +206,16 @@ async def get_quotes(symbols: str = Query(max_length=600, description="Comma-sep
         if stale:
             try:
                 fresh = await fetch_quotes(stale, datetime.now(TZ_TAIPEI).date())
-            except Exception:
-                fresh = {}
-            for symbol in stale:
-                # Cache misses too, so a symbol with no trade yet isn't re-requested every poll
-                _quote_cache[symbol] = (now, fresh.get(symbol))
+            except Exception as e:
+                # MIS drops a share of requests. Don't cache the failure: that would pin
+                # these symbols to the daily close for QUOTE_CACHE_SECONDS. Leave the
+                # cache as is (any earlier live quote keeps showing) so the next poll retries.
+                logger.warning("[quotes] MIS request failed for %d symbols: %s", len(stale), e)
+                fresh = None
+            if fresh is not None:
+                for symbol in stale:
+                    # Cache "no trade yet today" misses too, so those symbols aren't re-requested every poll
+                    _quote_cache[symbol] = (now, fresh.get(symbol))
         for symbol in known:
             live = _quote_cache.get(symbol, (0.0, None))[1]
             if live:
@@ -216,7 +224,12 @@ async def get_quotes(symbols: str = Query(max_length=600, description="Comma-sep
                     "name": live["name"] or data.get(symbol, {}).get("name", symbol),
                     "price": live["price"],
                     "change": live["change"],
+                    "prev_close": live["prev_close"],
+                    "open": live["open"],
+                    "high": live["high"],
+                    "low": live["low"],
                     "volume": live["volume"],
+                    "date": live["date"],  # Taipei trading day the live session belongs to
                     "updated_at": datetime.now(timezone.utc).isoformat(),
                     "source": "live",
                 }

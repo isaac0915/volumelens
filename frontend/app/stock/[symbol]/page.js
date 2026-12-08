@@ -38,7 +38,8 @@ function Stat({ label, value, className = '' }) {
 export default function StockDetailPage() {
   const { symbol } = useParams()
   const [detail, setDetail] = useState(null)
-  const [quote, setQuote] = useState(null)
+  // Keyed by symbol so a previous stock's quote never shows while the next one loads
+  const [quoteState, setQuoteState] = useState({ symbol: null, quote: null })
   const [error, setError] = useState(null)
   const [rangeDays, setRangeDays] = useState(90)
 
@@ -46,17 +47,22 @@ export default function StockDetailPage() {
     let cancelled = false
 
     // Live price from the same source as the watchlist, so both always agree
+    // A failed request still marks the quote as settled, so the page falls back to
+    // the latest close instead of waiting; the next poll retries
     const fetchQuote = () => {
       fetch(`/api/quotes?symbols=${encodeURIComponent(symbol)}`)
         .then(res => (res.ok ? res.json() : null))
+        .catch(() => null)
         .then(data => {
-          if (!cancelled && data) setQuote(data.data[0] ?? null)
+          if (cancelled) return
+          setQuoteState(prev => ({
+            symbol,
+            quote: data ? (data.data[0] ?? null) : prev.symbol === symbol ? prev.quote : null,
+          }))
         })
-        .catch(() => {})
     }
 
     const fetchDetail = () => {
-      fetchQuote()
       fetch(`/api/stocks/${symbol}/detail`)
         .then(res => {
           if (!res.ok) throw new Error(res.status === 404 ? 'not found' : `Request failed: ${res.status}`)
@@ -73,13 +79,22 @@ export default function StockDetailPage() {
         })
     }
 
+    // The live price moves every few seconds; daily candles and scanner alerts don't
+    fetchQuote()
     fetchDetail()
-    const interval = setInterval(fetchDetail, 5000)
+    const quoteTimer = setInterval(fetchQuote, 5000)
+    const detailTimer = setInterval(fetchDetail, 60000)
     return () => {
       cancelled = true
-      clearInterval(interval)
+      clearInterval(quoteTimer)
+      clearInterval(detailTimer)
     }
   }, [symbol])
+
+  // Until the first quote arrives we can't tell whether to show today's live session or
+  // the latest close, so the session-dependent parts wait instead of flashing yesterday
+  const quoteReady = quoteState.symbol === symbol
+  const quote = quoteReady ? quoteState.quote : null
 
   // The API returns candle volume in shares; the page works in lots (1 lot = 1,000 shares)
   // like the rest of the API, and formatLots() renders shares
@@ -118,6 +133,28 @@ export default function StockDetailPage() {
     ? `Live · ${formatTime(live.updated_at)} Taipei`
     : latest ? `Close · ${formatDate(latest.time, { weekday: 'short', month: 'short', day: 'numeric' })}` : null
 
+  // The stats row describes one session: today's while a live quote exists, otherwise
+  // the latest close. Mixing them (a live price above yesterday's open/high/low) misleads.
+  let session = null
+  if (live?.open != null) {
+    const prior = candles.filter(c => c.time < live.date).slice(-AVERAGE_DAYS)
+    const avg = prior.length >= 10 ? prior.reduce((sum, c) => sum + c.volume, 0) / prior.length : null
+    session = {
+      label: `Today · ${formatDate(live.date, { weekday: 'short', month: 'short', day: 'numeric' })} · live`,
+      open: live.open, high: live.high, low: live.low, volume: live.volume, avg,
+      // Cumulative volume so far vs a full-day average, the same measure the intraday scanner uses
+      ratio: avg ? live.volume / avg : null,
+      ratioLabel: 'Rel. Volume (so far)',
+    }
+  } else if (latest) {
+    session = {
+      label: `${formatDate(latest.time, { weekday: 'short', month: 'short', day: 'numeric' })} · close`,
+      open: latest.open, high: latest.high, low: latest.low, volume: latest.volume, avg: latest.avgVolume,
+      ratio: latest.ratio,
+      ratioLabel: 'Rel. Volume',
+    }
+  }
+
   const cutoff = latest ? new Date(latest.time) : null
   cutoff?.setDate(cutoff.getDate() - rangeDays)
   const inRange = cutoff ? candles.filter(c => new Date(c.time) >= cutoff) : []
@@ -140,12 +177,22 @@ export default function StockDetailPage() {
               <span className="rounded border border-gray-200 px-1.5 py-0.5 text-xs text-gray-500">{detail.exchange}</span>
             )}
           </div>
-          {asOf && <p className="mt-1 text-sm text-gray-500">{asOf}</p>}
+          {quoteReady && asOf ? (
+            <p className="mt-1 text-sm text-gray-500">{asOf}</p>
+          ) : (
+            <div className="mt-2 h-4 w-32 animate-pulse rounded bg-gray-100" />
+          )}
           <div className="mt-3">
             <WatchButton symbol={symbol} name={name} withLabel />
           </div>
         </div>
-        {price != null && (
+        {!quoteReady && (
+          <div className="flex flex-col items-end gap-2">
+            <div className="h-8 w-32 animate-pulse rounded bg-gray-100" />
+            <div className="h-4 w-24 animate-pulse rounded bg-gray-100" />
+          </div>
+        )}
+        {quoteReady && price != null && (
           <div className="text-right">
             <p className="text-3xl font-semibold tabular-nums text-gray-900">{price.toFixed(2)}</p>
             <p className={`mt-1 text-sm font-medium tabular-nums ${tone.text}`}>
@@ -172,18 +219,27 @@ export default function StockDetailPage() {
 
       {detail && (
         <>
-          {latest && (
-            <div className="grid grid-cols-3 divide-x divide-gray-200 border-y border-gray-200 sm:grid-cols-6">
-              <Stat label="Open" value={latest.open.toFixed(2)} />
-              <Stat label="High" value={latest.high.toFixed(2)} />
-              <Stat label="Low" value={latest.low.toFixed(2)} />
-              <Stat label="Volume" value={formatLots(latest.volume)} />
-              <Stat label="Avg Vol (20D)" value={latest.avgVolume ? formatLots(latest.avgVolume) : '–'} />
-              <Stat
-                label="Rel. Volume"
-                value={latest.ratio ? `${latest.ratio.toFixed(2)}×` : '–'}
-                className={latest.ratio >= SPIKE_MULTIPLIER ? 'text-orange-600' : ''}
-              />
+          {!quoteReady && (
+            <div>
+              <div className="mb-1 h-4 w-40 animate-pulse rounded bg-gray-100" />
+              <div className="h-16 animate-pulse border-y border-gray-200 bg-gray-50" />
+            </div>
+          )}
+          {quoteReady && session && (
+            <div>
+              <p className="mb-1 text-xs font-medium text-gray-500">{session.label}</p>
+              <div className="grid grid-cols-3 divide-x divide-gray-200 border-y border-gray-200 sm:grid-cols-6">
+                <Stat label="Open" value={session.open.toFixed(2)} />
+                <Stat label="High" value={session.high.toFixed(2)} />
+                <Stat label="Low" value={session.low.toFixed(2)} />
+                <Stat label="Volume" value={formatLots(session.volume)} />
+                <Stat label="Avg Vol (20D)" value={session.avg ? formatLots(session.avg) : '–'} />
+                <Stat
+                  label={session.ratioLabel}
+                  value={session.ratio ? `${session.ratio.toFixed(2)}×` : '–'}
+                  className={session.ratio >= SPIKE_MULTIPLIER ? 'text-orange-600' : ''}
+                />
+              </div>
             </div>
           )}
 
