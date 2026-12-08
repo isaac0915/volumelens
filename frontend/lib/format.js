@@ -44,9 +44,9 @@ export function toneOf(change) {
 
 // Relative-volume severity; amber/orange so it doesn't read as up or down
 export function rvolStyle(ratio) {
-  if (ratio >= 5) return 'bg-orange-600 text-white'
-  if (ratio >= 3) return 'bg-orange-100 text-orange-800'
-  return 'bg-amber-50 text-amber-800'
+  if (ratio >= 5) return 'bg-orange-100 text-orange-800'
+  if (ratio >= 3) return 'bg-amber-100 text-amber-800'
+  return 'bg-amber-50 text-amber-700'
 }
 
 // Taiwan market hours (09:00-13:30 Taipei = 01:00-05:30 UTC) in the viewer's timezone

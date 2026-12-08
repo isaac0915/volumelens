@@ -2,16 +2,18 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { formatDate, formatLots, formatPct, formatTime, rvolStyle, toneOf } from '@/lib/format'
+import { formatDate, formatLots, formatPct, formatTime, toneOf } from '@/lib/format'
 import { useWatchlist } from '@/lib/watchlist'
 import WatchButton from '@/components/WatchButton'
+import { RvolCell, Section, SkeletonRows, StockCell, TD, TH } from '@/components/DataTable'
 
 const INDEX_NAMES = { TAIEX: 'TAIEX', TPEX: 'TPEx Index' }
-const REPO_URL = 'https://github.com/isaac0915/volumelens'
+const SPARKLINE_DAYS = 60
 
 const STOCKS_POLL_MS = 5000 // live quotes are cached ~10s server-side
 const MARKET_POLL_MS = 15000
 const SPIKES_POLL_MS = 10 * 60 * 1000
+const INDEX_HISTORY_POLL_MS = 10 * 60 * 1000 // daily candles and breadth change once a day
 
 // Poll a JSON endpoint; returns [data, error]. The previous data is kept on error.
 // A null url pauses polling.
@@ -45,185 +47,191 @@ function usePolling(url, intervalMs) {
   return [state.data, state.error]
 }
 
-function Card({ title, subtitle, action, children, className = '' }) {
+// One line of market context instead of a marketing banner: this page is a tool, so data comes first
+function StatusBar({ status, market, spikes }) {
+  const session = market?.latest_session ? formatDate(market.latest_session) : null
   return (
-    <section className={`min-w-0 rounded-xl border border-gray-200 bg-white ${className}`}>
-      {(title || action) && (
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-gray-100 px-5 py-3">
-          <div className="flex flex-wrap items-baseline gap-x-2">
-            <h2 className="font-semibold text-gray-900">{title}</h2>
-            {subtitle && <span className="text-xs text-gray-400">{subtitle}</span>}
-          </div>
-          {action}
-        </div>
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-gray-500">
+      <span className="flex items-center gap-2 font-medium text-gray-900">
+        <span className={`h-2 w-2 rounded-full ${status.dot}`} />
+        {status.text}
+      </span>
+      {session && <span>Latest close {session}</span>}
+      {market?.tracked_symbols && (
+        <span className="tabular-nums">{market.tracked_symbols.toLocaleString('en-US')} stocks scanned</span>
       )}
-      {children}
-    </section>
-  )
-}
-
-function HeroStat({ label, value }) {
-  return (
-    <div>
-      <dt className="text-xs text-gray-400">{label}</dt>
-      <dd className="mt-1 text-2xl font-semibold tabular-nums text-white sm:text-3xl">{value ?? '–'}</dd>
+      {spikes && (
+        <span className="tabular-nums">
+          <span className="font-medium text-gray-900">{spikes.total}</span> with unusual volume (≥2× 20-day avg)
+        </span>
+      )}
     </div>
   )
 }
 
-// Explains the product at a glance for first-time visitors
-function Hero({ status, market, spikes }) {
-  const session = market?.latest_session ? formatDate(market.latest_session) : null
+function Sparkline({ values, className = '' }) {
+  if (!values || values.length < 2) return <div className={`h-8 w-28 ${className}`} />
+  const width = 112
+  const height = 32
+  const min = Math.min(...values)
+  const max = Math.max(...values)
+  const span = max - min || 1
+  const points = values
+    .map((v, i) => `${((i / (values.length - 1)) * width).toFixed(1)},${(height - 2 - ((v - min) / span) * (height - 4)).toFixed(1)}`)
+    .join(' ')
   return (
-    <section className="overflow-hidden rounded-2xl bg-gray-900 px-6 py-8 sm:px-8">
-      <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
-        <div className="max-w-2xl">
-          <p className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-gray-400">
-            <span className={`h-2 w-2 rounded-full ${status.dot}`} />
-            {status.text}
-          </p>
-          <h1 className="mt-3 text-3xl font-bold tracking-tight text-white sm:text-4xl">
-            Spot unusual trading volume across Taiwan&apos;s stock market.
-          </h1>
-          <p className="mt-3 text-gray-300">
-            VolumeLens compares each TWSE and TPEx stock&apos;s volume with its 20-day average (relative volume), at
-            the close and live during market hours, so the stocks drawing unusual interest stand out.
-          </p>
-          <div className="mt-6 flex flex-wrap gap-3">
-            <Link
-              href="/radar"
-              className="rounded-lg bg-orange-500 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-orange-400"
-            >
-              View unusual volume
-            </Link>
-            <a
-              href={REPO_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="rounded-lg border border-white/20 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-white/10"
-            >
-              Source on GitHub
-            </a>
-          </div>
-        </div>
-        <dl className="grid shrink-0 grid-cols-3 gap-6 lg:gap-10">
-          <HeroStat label="Stocks tracked" value={market?.tracked_symbols?.toLocaleString('en-US')} />
-          <HeroStat label={session ? `Unusual on ${session}` : 'Unusual volume'} value={spikes?.total} />
-          <HeroStat label="Latest session" value={session} />
-        </dl>
-      </div>
-    </section>
+    <svg viewBox={`0 0 ${width} ${height}`} className={`h-8 w-28 ${className}`} aria-hidden="true">
+      <polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+    </svg>
   )
 }
 
-function IndexCard({ index, marketOpen }) {
-  const tone = toneOf(index.change)
+function Breadth({ breadth }) {
+  if (!breadth?.date) return null
+  const total = breadth.advancers + breadth.decliners + breadth.unchanged || 1
   return (
-    <Link
-      href={`/market/${index.key.toLowerCase()}`}
-      className="block min-w-0 rounded-xl border border-gray-200 bg-white px-5 py-4 transition-shadow hover:shadow-md"
-    >
-      <div className="flex items-baseline justify-between">
-        <p className="text-sm font-medium text-gray-500">{INDEX_NAMES[index.key] ?? index.key}</p>
+    <div className="mt-2 text-xs text-gray-500">
+      <div className="flex h-1 overflow-hidden rounded-full bg-gray-100">
+        <span className="bg-up" style={{ width: `${(breadth.advancers / total) * 100}%` }} />
+        <span className="bg-gray-300" style={{ width: `${(breadth.unchanged / total) * 100}%` }} />
+        <span className="bg-down" style={{ width: `${(breadth.decliners / total) * 100}%` }} />
+      </div>
+      <p className="mt-1 tabular-nums">
+        <span className="text-up">{breadth.advancers} up</span> · <span className="text-down">{breadth.decliners} down</span> ·{' '}
+        {breadth.unchanged} flat <span className="text-gray-400">({formatDate(breadth.date)})</span>
+      </p>
+    </div>
+  )
+}
+
+function IndexCell({ index, history, marketOpen }) {
+  const tone = toneOf(index.change)
+  const closes = history?.candles.slice(-SPARKLINE_DAYS).map(c => c.close)
+  // During the session, extend the daily closes with the live value
+  if (closes && history.candles.at(-1)?.date < index.date) closes.push(index.value)
+
+  return (
+    <Link href={`/market/${index.key.toLowerCase()}`} className="group block min-w-0 px-0 py-3 sm:px-5 sm:first:pl-0">
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="text-sm font-medium text-gray-900 group-hover:underline">{INDEX_NAMES[index.key] ?? index.key}</p>
         <p className="text-xs text-gray-400">
-          {marketOpen ? `As of ${index.time.slice(0, 5)} Taipei` : `Close · ${formatDate(index.date)}`}
+          {marketOpen ? `${index.time.slice(0, 5)} Taipei` : `Close · ${formatDate(index.date)}`}
         </p>
       </div>
-      <p className={`mt-1 text-3xl font-semibold tabular-nums ${tone.text}`}>
-        {index.value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-      </p>
-      <p className={`mt-1 text-sm font-medium tabular-nums ${tone.text}`}>
-        {tone.arrow} {Math.abs(index.change).toFixed(2)} ({formatPct(index.change_pct)})
-      </p>
+      <div className="mt-1 flex items-end justify-between gap-3">
+        <div>
+          <p className="text-2xl font-semibold tabular-nums text-gray-900">
+            {index.value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          </p>
+          <p className={`text-sm font-medium tabular-nums ${tone.text}`}>
+            {tone.arrow} {Math.abs(index.change).toFixed(2)} ({formatPct(index.change_pct)})
+          </p>
+        </div>
+        <Sparkline values={closes} className="text-gray-400" />
+      </div>
+      <Breadth breadth={history?.breadth} />
     </Link>
   )
 }
 
-function IndexCardSkeleton() {
+function IndexSkeleton() {
   return (
-    <div className="animate-pulse rounded-xl border border-gray-200 bg-white px-5 py-4">
+    <div className="animate-pulse py-3 sm:px-5 sm:first:pl-0">
       <div className="h-4 w-20 rounded bg-gray-200" />
-      <div className="mt-3 h-8 w-40 rounded bg-gray-200" />
+      <div className="mt-2 h-7 w-40 rounded bg-gray-200" />
       <div className="mt-2 h-4 w-28 rounded bg-gray-100" />
     </div>
   )
 }
 
-function WatchlistRow({ stock }) {
-  // change is vs the previous close, from the live quote or the daily candle
-  const change = stock.change ?? 0
-  const prevClose = stock.price - change
-  const pct = prevClose ? (change / prevClose) * 100 : 0
-  const tone = toneOf(change)
+function SpikesTable({ spikes, error }) {
+  if (error && !spikes) return <p className="py-4 text-sm text-red-600">Couldn&apos;t load rankings ({error}).</p>
+  if (spikes?.stocks.length === 0) return <p className="py-4 text-sm text-gray-500">No unusual volume on the latest trading day.</p>
 
-  // The star sits beside the link, not inside it: a button nested in a link is invalid HTML
   return (
-    <div className="flex items-center transition-colors hover:bg-gray-50">
-      <Link href={`/stock/${stock.symbol}`} className="flex min-w-0 flex-1 items-center gap-4 py-4 pl-5">
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-semibold text-gray-900">
-            {stock.name} <span className="ml-1 text-sm font-normal text-gray-400">{stock.symbol}</span>
-          </p>
-          <p className="mt-0.5 text-xs text-gray-400">
-            Vol {formatLots(stock.volume)} ·{' '}
-            {stock.source === 'close' ? `Close · ${formatDate(stock.updated_at)}` : `${formatTime(stock.updated_at)} Taipei`}
-          </p>
-        </div>
-        <div className="text-right">
-          <p className={`text-xl font-semibold tabular-nums ${tone.text}`}>{stock.price.toFixed(2)}</p>
-          <span className={`mt-0.5 inline-block rounded px-1.5 py-0.5 text-xs font-medium tabular-nums ${tone.badge}`}>
-            {tone.arrow} {Math.abs(change).toFixed(2)} ({formatPct(pct)})
-          </span>
-        </div>
-      </Link>
-      <div className="pl-2 pr-3">
-        <WatchButton symbol={stock.symbol} name={stock.name} />
-      </div>
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-gray-200 text-left">
+            <th className={`${TH} w-8 pl-0`}>#</th>
+            <th className={TH}>Stock</th>
+            <th className={`${TH} text-right`}>Close</th>
+            <th className={`${TH} text-right`}>Chg %</th>
+            <th className={`${TH} hidden text-right sm:table-cell`}>Volume</th>
+            <th className={`${TH} hidden text-right md:table-cell`}>20D Avg</th>
+            <th className={`${TH} text-right`}>RVOL</th>
+            <th className="w-8" />
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-gray-100">
+          {!spikes && <SkeletonRows rows={10} cols={8} />}
+          {spikes?.stocks.map((stock, i) => {
+            const tone = toneOf(stock.change)
+            return (
+              <tr key={stock.symbol} className="hover:bg-gray-50">
+                <td className={`${TD} pl-0 tabular-nums text-gray-400`}>{i + 1}</td>
+                <td className={`${TD} max-w-0 w-full`}>
+                  <StockCell symbol={stock.symbol} name={stock.name} />
+                </td>
+                <td className={`${TD} text-right tabular-nums text-gray-900`}>{stock.close.toFixed(2)}</td>
+                <td className={`${TD} text-right tabular-nums ${tone.text}`}>{formatPct(stock.change_pct)}</td>
+                <td className={`${TD} hidden text-right tabular-nums text-gray-700 sm:table-cell`}>{formatLots(stock.volume)}</td>
+                <td className={`${TD} hidden text-right tabular-nums text-gray-500 md:table-cell`}>
+                  {formatLots(stock.average_volume)}
+                </td>
+                <td className={TD}>
+                  <RvolCell ratio={stock.ratio} />
+                </td>
+                <td className="py-1 pl-1 text-right">
+                  <WatchButton symbol={stock.symbol} name={stock.name} />
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
     </div>
   )
 }
 
-function SpikeRow({ rank, stock }) {
-  const tone = toneOf(stock.change)
-  return (
-    <div className="flex items-center transition-colors hover:bg-gray-50">
-      <Link
-        href={`/stock/${stock.symbol}`}
-        className="grid min-w-0 flex-1 grid-cols-[1.25rem_minmax(0,1fr)_auto_auto] items-center gap-3 py-3 pl-4 sm:pl-5"
-      >
-        <span className="text-sm font-semibold tabular-nums text-gray-400">{rank}</span>
-        <div className="min-w-0">
-          <p className="truncate font-medium text-gray-900">
-            {stock.name} <span className="ml-1 text-sm font-normal text-gray-400">{stock.symbol}</span>
-          </p>
-          <p className="mt-0.5 text-xs text-gray-400 tabular-nums">
-            Vol {formatLots(stock.volume)} · 20D avg {formatLots(stock.average_volume)}
-          </p>
-        </div>
-        <div className="text-right tabular-nums">
-          <p className={`text-sm font-medium ${tone.text}`}>{stock.close.toFixed(2)}</p>
-          <p className={`text-xs ${tone.text}`}>{formatPct(stock.change_pct)}</p>
-        </div>
-        <span className={`w-16 rounded-full px-2 py-0.5 text-center text-sm font-semibold tabular-nums ${rvolStyle(stock.ratio)}`}>
-          {stock.ratio.toFixed(1)}×
-        </span>
-      </Link>
-      <div className="w-12 pl-2 pr-3">
-        <WatchButton symbol={stock.symbol} name={stock.name} />
-      </div>
-    </div>
-  )
-}
+function WatchlistTable({ stocks }) {
+  if (stocks?.length === 0) {
+    return <p className="py-4 text-sm text-gray-500">Star ☆ any stock to add it to your watchlist.</p>
+  }
 
-function RowSkeleton() {
   return (
-    <div className="flex animate-pulse items-center gap-4 px-5 py-4">
-      <div className="flex-1">
-        <div className="h-4 w-32 rounded bg-gray-200" />
-        <div className="mt-2 h-3 w-40 rounded bg-gray-100" />
-      </div>
-      <div className="h-6 w-16 rounded bg-gray-200" />
-    </div>
+    <table className="w-full text-sm">
+      <thead>
+        <tr className="border-b border-gray-200 text-left">
+          <th className={`${TH} pl-0`}>Stock</th>
+          <th className={`${TH} text-right`}>Last</th>
+          <th className={`${TH} text-right`}>Chg %</th>
+          <th className="w-8" />
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-gray-100">
+        {!stocks && <SkeletonRows rows={2} cols={4} />}
+        {stocks?.map(stock => {
+          // change is vs the previous close, from the live quote or the daily candle
+          const change = stock.change ?? 0
+          const prevClose = stock.price - change
+          const pct = prevClose ? (change / prevClose) * 100 : 0
+          const tone = toneOf(change)
+          return (
+            <tr key={stock.symbol} className="hover:bg-gray-50">
+              <td className={`${TD} max-w-0 w-full pl-0`}>
+                <StockCell symbol={stock.symbol} name={stock.name} />
+              </td>
+              <td className={`${TD} text-right tabular-nums text-gray-900`}>{stock.price.toFixed(2)}</td>
+              <td className={`${TD} text-right tabular-nums ${tone.text}`}>{formatPct(pct)}</td>
+              <td className="py-1 pl-1 text-right">
+                <WatchButton symbol={stock.symbol} name={stock.name} />
+              </td>
+            </tr>
+          )
+        })}
+      </tbody>
+    </table>
   )
 }
 
@@ -232,67 +240,65 @@ export default function Home() {
   const quotesUrl = symbols.length ? `/api/quotes?symbols=${symbols.map(encodeURIComponent).join(',')}` : null
   const [stocksRes, stocksError] = usePolling(quotesUrl, STOCKS_POLL_MS)
   const [marketRes] = usePolling('/api/market', MARKET_POLL_MS)
-  const [spikesRes, spikesError] = usePolling('/api/daily-spikes?limit=8', SPIKES_POLL_MS)
+  const [spikesRes, spikesError] = usePolling('/api/daily-spikes?limit=20', SPIKES_POLL_MS)
+  const [taiexRes] = usePolling('/api/indices/taiex', INDEX_HISTORY_POLL_MS)
+  const [tpexRes] = usePolling('/api/indices/tpex', INDEX_HISTORY_POLL_MS)
 
   const marketOpen = stocksRes?.market_open ?? marketRes?.market_open ?? null
   // Filter by the current list so a removed stock disappears before the next fetch
   const stockList = symbols.length === 0 ? [] : stocksRes ? stocksRes.data.filter(s => symbols.includes(s.symbol)) : null
   const market = marketRes?.data
   const indices = market?.indices
+  const history = { TAIEX: taiexRes?.data, TPEX: tpexRes?.data }
   const spikes = spikesRes?.data
+
+  // The watchlist shows one timestamp for all rows instead of repeating it per row
+  const asOf = stockList?.[0]
+    ? stockList[0].source === 'close'
+      ? `Close · ${formatDate(stockList[0].updated_at)}`
+      : `${formatTime(stockList[0].updated_at)} Taipei`
+    : null
 
   let status = { dot: 'bg-gray-300', text: 'Connecting…' }
   if (stocksError) status = { dot: 'bg-red-500', text: 'Connection issue' }
   else if (marketOpen) status = { dot: 'bg-green-500 animate-pulse', text: 'Market open · live' }
-  else if (marketOpen === false) status = { dot: 'bg-gray-400', text: 'Market closed · showing last close' }
+  else if (marketOpen === false) status = { dot: 'bg-gray-400', text: 'Market closed · last close' }
 
   return (
     <div className="space-y-6">
-      <Hero status={status} market={market} spikes={spikes} />
+      <StatusBar status={status} market={market} spikes={spikes} />
 
       {stocksError && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div className="rounded border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">
           Can&apos;t reach the server ({stocksError}). Showing the last data received.
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 divide-y divide-gray-200 border-y border-gray-200 sm:grid-cols-2 sm:divide-x sm:divide-y-0">
         {indices
-          ? indices.map(index => <IndexCard key={index.key} index={index} marketOpen={marketOpen} />)
-          : [0, 1].map(i => <IndexCardSkeleton key={i} />)}
+          ? indices.map(index => (
+              <IndexCell key={index.key} index={index} history={history[index.key]} marketOpen={marketOpen} />
+            ))
+          : [0, 1].map(i => <IndexSkeleton key={i} />)}
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
-        <Card title="Watchlist" subtitle="Saved in this browser" className="lg:col-span-2 self-start">
-          <div className="divide-y divide-gray-100">
-            {!stockList && [0, 1].map(i => <RowSkeleton key={i} />)}
-            {stockList?.length === 0 && <p className="px-5 py-6 text-sm text-gray-400">Star ☆ any stock to add it to your watchlist.</p>}
-            {stockList?.map(stock => <WatchlistRow key={stock.symbol} stock={stock} />)}
-          </div>
-        </Card>
-
-        <Card
-          title="Unusual Volume · End of Day"
-          subtitle={spikes?.date ? `${formatDate(spikes.date)} · ${spikes.total} stocks at ≥2× 20-day avg volume` : null}
-          action={<Link href="/radar" className="text-sm font-medium text-blue-600 hover:underline">Intraday scanner →</Link>}
-          className="lg:col-span-3"
+      <div className="grid grid-cols-1 gap-x-10 gap-y-8 lg:grid-cols-3">
+        <Section
+          title="Unusual volume · end of day"
+          subtitle={spikes?.date ? `${formatDate(spikes.date)} · top 20 of ${spikes.total}` : null}
+          action={
+            <Link href="/radar" className="text-xs font-medium text-gray-900 hover:underline">
+              Intraday scanner →
+            </Link>
+          }
+          className="lg:col-span-2"
         >
-          <div className="flex border-b border-gray-100 text-xs text-gray-400">
-            <div className="grid flex-1 grid-cols-[1.25rem_minmax(0,1fr)_auto_auto] gap-3 py-2 pl-4 sm:pl-5">
-              <span>#</span>
-              <span>Stock</span>
-              <span className="text-right">Close</span>
-              <span className="w-16 text-center">RVOL</span>
-            </div>
-            <span className="w-12" />
-          </div>
-          <div className="divide-y divide-gray-100">
-            {!spikes && !spikesError && [0, 1, 2, 3, 4].map(i => <RowSkeleton key={i} />)}
-            {spikesError && !spikes && <p className="px-5 py-4 text-sm text-red-600">Couldn&apos;t load rankings ({spikesError}).</p>}
-            {spikes?.stocks.length === 0 && <p className="px-5 py-4 text-sm text-gray-400">No unusual volume on the latest trading day.</p>}
-            {spikes?.stocks.map((stock, i) => <SpikeRow key={stock.symbol} rank={i + 1} stock={stock} />)}
-          </div>
-        </Card>
+          <SpikesTable spikes={spikes} error={spikesError} />
+        </Section>
+
+        <Section title="Watchlist" subtitle={asOf ?? 'Saved in this browser'} className="self-start">
+          <WatchlistTable stocks={stockList} />
+        </Section>
       </div>
     </div>
   )

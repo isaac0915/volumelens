@@ -28,13 +28,16 @@ export const metadata = {
 export default function RootLayout({ children }) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
-      <body className="flex min-h-screen flex-col bg-gray-50 font-sans text-gray-900 antialiased">
+      <body className="flex min-h-screen flex-col bg-white font-sans text-gray-900 antialiased">
         <ColorConventionProvider>
           <NavBar />
           <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">{children}</main>
           <footer className="border-t border-gray-200 px-4 py-6 text-center text-xs text-gray-400">
             Data: Taiwan Stock Exchange (TWSE), Taipei Exchange (TPEx) and Fugle. Times are Taipei time (UTC+8).
-            For informational purposes only; not investment advice.
+            For informational purposes only; not investment advice.{' '}
+            <a href="https://github.com/isaac0915/volumelens" className="underline hover:text-gray-600">
+              Source on GitHub
+            </a>
           </footer>
         </ColorConventionProvider>
       </body>

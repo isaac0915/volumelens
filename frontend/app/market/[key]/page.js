@@ -5,57 +5,24 @@ import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import { formatDate, formatLots, formatNTD, formatPct, toneOf } from '@/lib/format'
 import { CandlestickChart, DailyHistogram } from '@/components/Charts'
+import { ErrorBox, Section, Segmented } from '@/components/DataTable'
 
 const INDICES = {
   TAIEX: { name: 'TAIEX', full: 'Taiwan Stock Exchange Capitalization Weighted Stock Index', exchange: 'TWSE-listed' },
   TPEX: { name: 'TPEx Index', full: 'Taipei Exchange Capitalization Weighted Stock Index', exchange: 'TPEx OTC' },
 }
 const RANGES = [
-  { days: 30, label: '1M' },
-  { days: 90, label: '3M' },
-  { days: 180, label: '6M' },
+  { value: 30, label: '1M' },
+  { value: 90, label: '3M' },
+  { value: 180, label: '6M' },
 ]
 const NO_MARKERS = new Map()
 
 function Stat({ label, value }) {
   return (
-    <div className="min-w-0">
+    <div className="min-w-0 px-4 py-3 first:pl-0">
       <p className="text-xs text-gray-500">{label}</p>
-      <p className="mt-0.5 truncate text-lg font-semibold tabular-nums text-gray-900">{value}</p>
-    </div>
-  )
-}
-
-function Card({ title, subtitle, action, children }) {
-  return (
-    <section className="min-w-0 rounded-xl border border-gray-200 bg-white">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-5 py-3">
-        <div>
-          <h2 className="font-semibold text-gray-900">{title}</h2>
-          {subtitle && <p className="mt-0.5 text-xs text-gray-400">{subtitle}</p>}
-        </div>
-        {action}
-      </div>
-      <div className="p-5">{children}</div>
-    </section>
-  )
-}
-
-function RangeTabs({ value, onChange }) {
-  return (
-    <div className="flex gap-1">
-      {RANGES.map(r => (
-        <button
-          key={r.days}
-          type="button"
-          onClick={() => onChange(r.days)}
-          className={`rounded-md px-2.5 py-1 text-sm transition-colors ${
-            value === r.days ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-100'
-          }`}
-        >
-          {r.label}
-        </button>
-      ))}
+      <p className="mt-0.5 truncate text-base font-semibold tabular-nums text-gray-900">{value}</p>
     </div>
   )
 }
@@ -66,7 +33,7 @@ function Breadth({ breadth }) {
   const pct = n => (total ? (n / total) * 100 : 0)
   return (
     <div>
-      <div className="flex h-3 overflow-hidden rounded-full bg-gray-100">
+      <div className="flex h-2 overflow-hidden rounded-full bg-gray-100">
         <div className="bg-up" style={{ width: `${pct(breadth.advancers)}%` }} />
         <div className="bg-gray-300" style={{ width: `${pct(breadth.unchanged)}%` }} />
         <div className="bg-down" style={{ width: `${pct(breadth.decliners)}%` }} />
@@ -139,10 +106,10 @@ export default function IndexPage() {
 
   if (!meta) {
     return (
-      <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+      <ErrorBox>
         Unknown index. Try <Link href="/market/taiex" className="underline">TAIEX</Link> or{' '}
         <Link href="/market/tpex" className="underline">TPEx Index</Link>.
-      </div>
+      </ErrorBox>
     )
   }
 
@@ -162,13 +129,13 @@ export default function IndexPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-gray-900">{meta.name}</h1>
+          <h1 className="text-2xl font-semibold text-gray-900">{meta.name}</h1>
           <p className="mt-1 text-sm text-gray-500">{meta.full}</p>
-          {asOf && <p className="mt-1 text-sm text-gray-400">{asOf}</p>}
+          {asOf && <p className="mt-0.5 text-sm text-gray-500">{asOf}</p>}
         </div>
         {value != null && (
           <div className="text-right">
-            <p className={`text-4xl font-semibold tabular-nums ${tone.text}`}>
+            <p className="text-3xl font-semibold tabular-nums text-gray-900">
               {value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </p>
             <p className={`mt-1 text-sm font-medium tabular-nums ${tone.text}`}>
@@ -179,15 +146,13 @@ export default function IndexPage() {
       </div>
 
       {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          Couldn&apos;t load {meta.name} ({error}).
-        </div>
+        <ErrorBox>Couldn&apos;t load {meta.name} ({error}).</ErrorBox>
       )}
       {!error && !detail && <p className="text-sm text-gray-500">Loading…</p>}
 
       {latest && (
         <>
-          <div className="grid grid-cols-2 gap-4 rounded-xl border border-gray-200 bg-white px-5 py-4 sm:grid-cols-5">
+          <div className="grid grid-cols-2 divide-x divide-gray-200 border-y border-gray-200 sm:grid-cols-5">
             <Stat label="Open" value={latest.open.toLocaleString('en-US', { minimumFractionDigits: 2 })} />
             <Stat label="High" value={latest.high.toLocaleString('en-US', { minimumFractionDigits: 2 })} />
             <Stat label="Low" value={latest.low.toLocaleString('en-US', { minimumFractionDigits: 2 })} />
@@ -195,37 +160,39 @@ export default function IndexPage() {
             <Stat label="Turnover" value={formatNTD(latest.turnover)} />
           </div>
 
-          <Card title="Daily Price & Volume" action={<RangeTabs value={rangeDays} onChange={setRangeDays} />}>
-            <CandlestickChart candles={candles} spikeRatios={NO_MARKERS} rangeDays={rangeDays} />
-          </Card>
+          <Section title="Daily price & volume" action={<Segmented options={RANGES} value={rangeDays} onChange={setRangeDays} />}>
+            <div className="pt-4">
+              <CandlestickChart candles={candles} spikeRatios={NO_MARKERS} rangeDays={rangeDays} />
+            </div>
+          </Section>
 
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-            <Card
-              title="Market Breadth"
-              subtitle={`${meta.exchange} stocks · ${formatDate(detail.breadth.date)}`}
+          <div className="grid grid-cols-1 gap-x-10 gap-y-8 lg:grid-cols-3">
+            <Section title="Market breadth" subtitle={`${meta.exchange} · ${formatDate(detail.breadth.date)}`}>
+              <div className="pt-4">
+                <Breadth breadth={detail.breadth} />
+              </div>
+            </Section>
+
+            <Section
+              title="Unusual volume activity"
+              subtitle={`${meta.exchange} stocks at ≥2× 20-day avg volume, per day`}
+              action={
+                <Link href="/radar" className="text-xs font-medium text-gray-900 hover:underline">
+                  Latest list →
+                </Link>
+              }
+              className="lg:col-span-2"
             >
-              <Breadth breadth={detail.breadth} />
-            </Card>
-
-            <div className="lg:col-span-2">
-              <Card
-                title="Unusual Volume Activity"
-                subtitle={`${meta.exchange} stocks trading at ≥2× their 20-day average volume (and ≥500K shares), per day`}
-                action={
-                  <Link href="/radar" className="text-sm font-medium text-blue-600 hover:underline">
-                    Latest list →
-                  </Link>
-                }
-              >
+              <div className="pt-4">
                 {unusualLatest && (
                   <p className="mb-3 text-sm text-gray-500">
-                    <span className="text-2xl font-semibold tabular-nums text-orange-600">{unusualLatest.value}</span>{' '}
+                    <span className="text-2xl font-semibold tabular-nums text-gray-900">{unusualLatest.value}</span>{' '}
                     stocks on {formatDate(unusualLatest.time)}
                   </p>
                 )}
                 <DailyHistogram data={unusual} rangeDays={rangeDays} />
-              </Card>
-            </div>
+              </div>
+            </Section>
           </div>
         </>
       )}

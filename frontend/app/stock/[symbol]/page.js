@@ -2,14 +2,15 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useParams } from 'next/navigation'
-import { formatDate, formatDateTime, formatLots, formatPct, formatTime, rvolStyle, toneOf } from '@/lib/format'
+import { formatDate, formatDateTime, formatLots, formatPct, formatTime, toneOf } from '@/lib/format'
 import { ChartTheme, PriceLineChart, VolumeBarChart, CandlestickChart } from '@/components/Charts'
 import WatchButton from '@/components/WatchButton'
+import { ErrorBox, RvolCell, Section, Segmented, TD, TH } from '@/components/DataTable'
 
 const RANGES = [
-  { days: 30, label: '1M' },
-  { days: 90, label: '3M' },
-  { days: 180, label: '6M' },
+  { value: 30, label: '1M' },
+  { value: 90, label: '3M' },
+  { value: 180, label: '6M' },
 ]
 // Same definition as the backend's /api/daily-spikes
 const SPIKE_MULTIPLIER = 2
@@ -27,22 +28,10 @@ function withVolumeRatios(candles) {
 
 function Stat({ label, value, className = '' }) {
   return (
-    <div className="min-w-0">
+    <div className="min-w-0 px-4 py-3 first:pl-0">
       <p className="text-xs text-gray-500">{label}</p>
-      <p className={`mt-0.5 truncate text-lg font-semibold tabular-nums ${className}`}>{value}</p>
+      <p className={`mt-0.5 truncate text-base font-semibold tabular-nums text-gray-900 ${className}`}>{value}</p>
     </div>
-  )
-}
-
-function Card({ title, action, children }) {
-  return (
-    <section className="min-w-0 rounded-xl border border-gray-200 bg-white">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-5 py-3">
-        <h2 className="font-semibold text-gray-900">{title}</h2>
-        {action}
-      </div>
-      <div className="p-5">{children}</div>
-    </section>
   )
 }
 
@@ -145,20 +134,20 @@ export default function StockDetailPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-baseline gap-2">
-            <h1 className="text-3xl font-bold text-gray-900">{name}</h1>
-            <span className="text-lg text-gray-400">{symbol}</span>
+            <h1 className="text-2xl font-semibold text-gray-900">{name}</h1>
+            <span className="font-mono text-base text-gray-500">{symbol}</span>
             {detail?.exchange && (
-              <span className="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-500">{detail.exchange}</span>
+              <span className="rounded border border-gray-200 px-1.5 py-0.5 text-xs text-gray-500">{detail.exchange}</span>
             )}
           </div>
-          {asOf && <p className="mt-1 text-sm text-gray-400">{asOf}</p>}
+          {asOf && <p className="mt-1 text-sm text-gray-500">{asOf}</p>}
           <div className="mt-3">
             <WatchButton symbol={symbol} name={name} withLabel />
           </div>
         </div>
         {price != null && (
           <div className="text-right">
-            <p className={`text-4xl font-semibold tabular-nums ${tone.text}`}>{price.toFixed(2)}</p>
+            <p className="text-3xl font-semibold tabular-nums text-gray-900">{price.toFixed(2)}</p>
             <p className={`mt-1 text-sm font-medium tabular-nums ${tone.text}`}>
               {tone.arrow} {Math.abs(change).toFixed(2)} ({formatPct(pct)})
             </p>
@@ -167,7 +156,7 @@ export default function StockDetailPage() {
       </div>
 
       {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <ErrorBox>
           {error === 'not found' ? (
             <>
               VolumeLens doesn&apos;t cover {symbol}. It tracks TWSE-listed and TPEx OTC stocks and ETFs;
@@ -176,7 +165,7 @@ export default function StockDetailPage() {
           ) : (
             <>Couldn&apos;t load this stock ({error}).</>
           )}
-        </div>
+        </ErrorBox>
       )}
 
       {!error && !detail && <p className="text-sm text-gray-500">Loading…</p>}
@@ -184,7 +173,7 @@ export default function StockDetailPage() {
       {detail && (
         <>
           {latest && (
-            <div className="grid grid-cols-3 gap-4 rounded-xl border border-gray-200 bg-white px-5 py-4 sm:grid-cols-6">
+            <div className="grid grid-cols-3 divide-x divide-gray-200 border-y border-gray-200 sm:grid-cols-6">
               <Stat label="Open" value={latest.open.toFixed(2)} />
               <Stat label="High" value={latest.high.toFixed(2)} />
               <Stat label="Low" value={latest.low.toFixed(2)} />
@@ -198,27 +187,9 @@ export default function StockDetailPage() {
             </div>
           )}
 
-          <Card
-            title="Daily Price & Volume"
-            action={
-              <div className="flex gap-1">
-                {RANGES.map(r => (
-                  <button
-                    key={r.days}
-                    type="button"
-                    onClick={() => setRangeDays(r.days)}
-                    className={`rounded-md px-2.5 py-1 text-sm transition-colors ${
-                      rangeDays === r.days ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-100'
-                    }`}
-                  >
-                    {r.label}
-                  </button>
-                ))}
-              </div>
-            }
-          >
+          <Section title="Daily price & volume" action={<Segmented options={RANGES} value={rangeDays} onChange={setRangeDays} />}>
             {candles.length > 0 ? (
-              <>
+              <div className="pt-4">
                 <CandlestickChart candles={candles} spikeRatios={spikeRatios} rangeDays={rangeDays} />
                 <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm text-gray-500">
                   <span>Period high <span className="font-medium tabular-nums text-gray-900">{rangeHigh?.toFixed(2)}</span></span>
@@ -228,61 +199,81 @@ export default function StockDetailPage() {
                     <span className="text-orange-600">▼</span> RVOL ≥ {SPIKE_MULTIPLIER}× the 20-day average and ≥ 500K shares
                   </span>
                 </div>
-              </>
+              </div>
             ) : (
-              <p className="text-sm text-gray-400">No daily data yet.</p>
+              <p className="py-4 text-sm text-gray-500">No daily data yet.</p>
             )}
-          </Card>
+          </Section>
 
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            <Card title="Unusual Volume Days">
-              {recentSpikes.length === 0 && <p className="text-sm text-gray-400">None in this period.</p>}
-              {recentSpikes.length > 0 && (
-                <ul className="divide-y divide-gray-100">
-                  {recentSpikes.map(c => {
-                    const t = toneOf(c.change)
-                    const prev = c.close - c.change
-                    return (
-                      <li key={c.time} className="grid grid-cols-[1fr_auto_auto_auto] items-center gap-4 py-2 text-sm">
-                        <span className="tabular-nums text-gray-600">
-                          {formatDate(c.time, { month: 'short', day: 'numeric', year: 'numeric' })}
-                        </span>
-                        <span className="tabular-nums text-gray-500">{formatLots(c.volume)}</span>
-                        <span className={`w-16 text-right tabular-nums ${t.text}`}>{prev ? formatPct((c.change / prev) * 100) : ''}</span>
-                        <span className={`w-14 rounded-full px-2 py-0.5 text-center font-semibold tabular-nums ${rvolStyle(c.ratio)}`}>
-                          {c.ratio.toFixed(1)}×
-                        </span>
-                      </li>
-                    )
-                  })}
-                </ul>
+          <div className="grid grid-cols-1 gap-x-10 gap-y-8 lg:grid-cols-2">
+            <Section title="Unusual volume days" subtitle={`${recentSpikes.length} in this period`}>
+              {recentSpikes.length === 0 ? (
+                <p className="py-3 text-sm text-gray-500">None in this period.</p>
+              ) : (
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-gray-200 text-left">
+                      <th className={`${TH} pl-0`}>Date</th>
+                      <th className={`${TH} text-right`}>Volume</th>
+                      <th className={`${TH} text-right`}>Chg %</th>
+                      <th className={`${TH} text-right`}>RVOL</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {recentSpikes.map(c => {
+                      const t = toneOf(c.change)
+                      const prev = c.close - c.change
+                      return (
+                        <tr key={c.time}>
+                          <td className={`${TD} pl-0 tabular-nums text-gray-700`}>
+                            {formatDate(c.time, { month: 'short', day: 'numeric', year: 'numeric' })}
+                          </td>
+                          <td className={`${TD} text-right tabular-nums text-gray-700`}>{formatLots(c.volume)}</td>
+                          <td className={`${TD} text-right tabular-nums ${t.text}`}>{prev ? formatPct((c.change / prev) * 100) : ''}</td>
+                          <td className={`${TD} pr-0`}>
+                            <RvolCell ratio={c.ratio} />
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
               )}
-            </Card>
+            </Section>
 
-            <Card title="Intraday Scanner Alerts">
-              {detail.alerts.length === 0 && (
-                <p className="text-sm text-gray-400">The intraday scanner hasn&apos;t flagged this stock recently.</p>
+            <Section title="Intraday scanner alerts" subtitle={detail.alerts.length ? `${detail.alerts.length} recent` : null}>
+              {detail.alerts.length === 0 ? (
+                <p className="py-3 text-sm text-gray-500">The intraday scanner hasn&apos;t flagged this stock recently.</p>
+              ) : (
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-gray-200 text-left">
+                      <th className={`${TH} pl-0`}>Detected (Taipei)</th>
+                      <th className={`${TH} text-right`}>RVOL</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {detail.alerts.map((a, i) => (
+                      <tr key={i}>
+                        <td className={`${TD} pl-0 tabular-nums text-gray-700`}>{formatDateTime(a.detected_at)}</td>
+                        <td className={`${TD} pr-0`}>
+                          <RvolCell ratio={a.ratio} bar={false} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               )}
-              {detail.alerts.length > 0 && (
-                <ul className="divide-y divide-gray-100">
-                  {detail.alerts.map((a, i) => (
-                    <li key={i} className="flex justify-between py-2 text-sm text-gray-600">
-                      <span className="tabular-nums">{formatDateTime(a.detected_at)} Taipei</span>
-                      <span className="font-medium text-orange-600">{a.ratio.toFixed(1)}× RVOL</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
+            </Section>
           </div>
 
           {showIntraday && (
-            <Card title={`Intraday · ${formatDate(detail.session_date)}`}>
-              <div className="space-y-6">
+            <Section title={`Intraday · ${formatDate(detail.session_date)}`}>
+              <div className="space-y-6 pt-4">
                 <PriceLineChart points={points} />
                 <VolumeBarChart points={points} />
               </div>
-            </Card>
+            </Section>
           )}
         </>
       )}

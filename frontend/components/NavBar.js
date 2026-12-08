@@ -27,12 +27,12 @@ export default function NavBar() {
 
   return (
     <header className="sticky top-0 z-30 border-b border-gray-200 bg-white/90 backdrop-blur">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2 sm:py-0">
         <Link href="/" className="flex items-center gap-2 text-lg font-bold tracking-tight text-gray-900">
           <Logo />
           VolumeLens
         </Link>
-        <nav className="flex gap-1">
+        <nav className="flex gap-3">
           {LINKS.map(link => {
             const current = link.href === '/' ? pathname === '/' : pathname.startsWith(link.href)
             return (
@@ -40,8 +40,8 @@ export default function NavBar() {
                 key={link.href}
                 href={link.href}
                 aria-current={current ? 'page' : undefined}
-                className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-                  current ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-100'
+                className={`-mb-px border-b-2 px-2 py-3.5 text-sm font-medium transition-colors ${
+                  current ? 'border-gray-900 text-gray-900' : 'border-transparent text-gray-500 hover:text-gray-900'
                 }`}
               >
                 {link.label}
